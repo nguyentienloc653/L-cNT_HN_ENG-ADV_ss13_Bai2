@@ -49,10 +49,21 @@ describe('Rooms API capacity filtering', () => {
     const resTooLarge = await server.api('/api/rooms?minCapacity=50');
     assert.equal(resTooLarge.status, 200);
     assert.deepEqual(resTooLarge.body, []);
+
+    const resBoundary6 = await server.api('/api/rooms?minCapacity=6');
+    assert.equal(resBoundary6.status, 200);
+    assert.equal(resBoundary6.body.length, 3);
+
+    const resBoundary7 = await server.api('/api/rooms?minCapacity=7');
+    assert.equal(resBoundary7.status, 200);
+    assert.deepEqual(
+      resBoundary7.body.map((room) => room.name),
+      ['Phòng Trúc', 'Phòng Mai'],
+    );
   });
 
-  it('rejects negative numbers, text, decimals, and mixed values with 400 and Vietnamese error', async () => {
-    const invalidValues = ['-1', '-8', 'abc', 'tam', '8.5', '8abc', '+8', '1e2'];
+  it('rejects negative numbers, text, decimals, unsafe integers, and duplicate params with 400 and Vietnamese error', async () => {
+    const invalidValues = ['-1', '-0', '-8', 'abc', 'tam', '8.5', '8abc', '+8', '1e2', 'NaN', 'Infinity', '8 OR 1=1', '８'];
     for (const value of invalidValues) {
       const res = await server.api(`/api/rooms?minCapacity=${encodeURIComponent(value)}`);
       assert.equal(res.status, 400, `expected 400 for minCapacity=${value}`);
@@ -62,5 +73,20 @@ describe('Rooms API capacity filtering', () => {
         /[àáảãạăắằẳẵặâấầẩẫậđèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵ]/i,
       );
     }
+
+    const overflow = await server.api('/api/rooms?minCapacity=9007199254740992');
+    assert.equal(overflow.status, 400);
+    assert.equal(overflow.body.error, 'Số người dự họp quá lớn.');
+
+    const duplicate = await server.api('/api/rooms?minCapacity=8&minCapacity=abc');
+    assert.equal(duplicate.status, 400);
+    assert.match(duplicate.body.error, /Chỉ được truyền một tham số/);
+
+    const padded = await server.api('/api/rooms?minCapacity=%208%20');
+    assert.equal(padded.status, 200);
+    assert.deepEqual(
+      padded.body.map((room) => room.name),
+      ['Phòng Trúc', 'Phòng Mai'],
+    );
   });
 });

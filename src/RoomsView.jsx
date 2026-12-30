@@ -1,29 +1,24 @@
 import {useEffect, useState} from 'react';
 import DateField from './DateField.jsx';
-
-function parseMinCapacity(raw) {
-  const trimmed = raw.trim();
-  if (trimmed === '') return {value: null, error: ''};
-  const parsed = Number(trimmed);
-  if (!/^\d+$/.test(trimmed) || !Number.isSafeInteger(parsed)) {
-    return {value: null, error: 'Số người dự họp phải là số nguyên không âm (ví dụ: 8).'};
-  }
-  return {value: parsed, error: ''};
-}
+import {parseMinCapacity} from './capacity.js';
 
 export default function RoomsView({onBookRoom}) {
   const [date, setDate] = useState('2027-03-15');
   const [minCapacity, setMinCapacity] = useState('');
   const [rooms, setRooms] = useState([]);
+  const [loadedKey, setLoadedKey] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   const {value: parsedMinCapacity, error: capacityError} = parseMinCapacity(minCapacity);
+  const requestKey = `${date}|${parsedMinCapacity ?? ''}`;
   const activeError = capacityError || error;
+  const isWaiting = !capacityError && (loading || (!error && loadedKey !== requestKey));
 
   useEffect(() => {
     if (capacityError) {
       setRooms([]);
+      setLoadedKey('');
       setError('');
       setLoading(false);
       return undefined;
@@ -53,11 +48,15 @@ export default function RoomsView({onBookRoom}) {
         return response.json();
       })
       .then((data) => {
-        if (!cancelled) setRooms(data);
+        if (!cancelled) {
+          setRooms(data);
+          setLoadedKey(requestKey);
+        }
       })
       .catch((err) => {
         if (!cancelled) {
           setRooms([]);
+          setLoadedKey(requestKey);
           setError(err.message);
         }
       })
@@ -68,7 +67,7 @@ export default function RoomsView({onBookRoom}) {
     return () => {
       cancelled = true;
     };
-  }, [date, parsedMinCapacity, capacityError]);
+  }, [date, parsedMinCapacity, capacityError, requestKey]);
 
   return (
     <section className="page-section">
@@ -92,19 +91,19 @@ export default function RoomsView({onBookRoom}) {
             value={minCapacity}
             onChange={(event) => setMinCapacity(event.target.value)}
             placeholder="Tất cả"
-            aria-label="Lọc theo số người tối thiểu"
             aria-invalid={Boolean(capacityError)}
+            aria-describedby={capacityError ? 'rooms-capacity-error' : undefined}
           />
         </label>
       </div>
 
       {activeError && (
-        <p className="feedback error" role="alert">
+        <p id="rooms-capacity-error" className="feedback error" role="alert">
           {activeError}
         </p>
       )}
 
-      {loading ? (
+      {isWaiting ? (
         <p className="muted-text">Đang tải danh sách phòng...</p>
       ) : activeError ? null : rooms.length === 0 ? (
         <p className="muted-text">
